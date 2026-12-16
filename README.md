@@ -1,13 +1,30 @@
 # Agriculture Analytics Dashboard
 
-A Next.js frontend project for a farmer-producer organization's analytics dashboard. The project currently includes a read-only mock API backed by clearly identified sample produce-delivery data; it is not connected to a live agriculture data source.
+A responsive analytics dashboard for a farmer-producer organization to review harvest production, sales, farmer participation, and produce deliveries.
 
-## Requirements
+> **Data note:** No live agriculture API or dataset was provided with the task. This project uses a read-only mock API and clearly labelled sample data. It is not connected to a production data source.
 
-- Node.js 20.9 or newer
-- npm
+## Technology Stack
 
-## Run locally
+- **Framework:** Next.js App Router
+- **Language:** TypeScript
+- **UI:** React, Tailwind CSS, shadcn/ui
+- **Charts:** Recharts
+- **Runtime:** Node.js 20.9 or newer
+
+## 7-Day Build Plan
+
+- **Day 1 — Setup and data contract:** Create the Next.js project, initialize the component library, define the sample agriculture data, and add read-only dashboard and records API routes. **Complete**
+- **Day 2 — Dashboard foundation:** Build the responsive dashboard layout, navigation, KPI cards, chart areas, and record-list area.
+- **Day 3 — API integration:** Connect the dashboard to the API and handle loading, error, and empty states.
+- **Day 4 — Date comparisons:** Add date-range controls and interactive charts comparing the selected period with a previous period.
+- **Day 5 — Record drill-down:** Let users select chart data and inspect the associated produce-delivery records.
+- **Day 6 — Export and accessibility:** Add CSV/PDF export and verify keyboard access, screen-reader labels, and responsive behavior. Protect any write actions against CSRF and duplicate submissions.
+- **Day 7 — Verification and submission:** Run checks, deploy a preview, record a short walkthrough, and prepare the submission links.
+
+The task is due **December 26, 2026**. The seven build days are planned for December 16–22, leaving December 23–25 as a buffer.
+
+## Run Locally
 
 ```bash
 npm install
@@ -16,9 +33,11 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+No `.env` file or external API credentials are required for the sample-data version.
+
 ## Mock API
 
-All API responses include `"dataSource": "sample"` to distinguish demonstration data from live data.
+Every response includes `"dataSource": "sample"` to distinguish demonstration data from live data.
 
 ### Dashboard summary and date comparison
 
@@ -26,9 +45,9 @@ All API responses include `"dataSource": "sample"` to distinguish demonstration 
 GET /api/dashboard?from=2026-12-01&to=2026-12-14
 ```
 
-The endpoint returns production, revenue, active-farmer, and delivery summaries, along with daily totals. By default, the requested period is compared with the immediately preceding period of equal length. An explicit comparison range can be supplied with both `compareFrom` and `compareTo`.
+Returns production, revenue, active-farmer, and delivery summaries with daily totals. By default, the requested range is compared with the immediately preceding range of equal length. Supply both `compareFrom` and `compareTo` to choose a comparison range explicitly.
 
-### Delivery records for a selected period
+### Delivery records
 
 ```http
 GET /api/records?from=2026-12-01&to=2026-12-14
@@ -37,11 +56,25 @@ GET /api/records?from=2026-12-01&to=2026-12-14&crop=Rice
 
 Both endpoints require valid `from` and `to` dates in `YYYY-MM-DD` format. Invalid or reversed ranges return HTTP 400. The records endpoint optionally filters by crop.
 
-Sample delivery data and date-range helpers are in `src/lib/mock-agriculture-data.ts`. Replace this mock data source with the real API contract if one is provided.
+Sample delivery records and date-range helpers are in `src/lib/mock-agriculture-data.ts`. Replace the mock data source with a real API contract if one is provided.
 
-## Checks
+## Write Actions and CSRF
+
+The current mock API is read-only and does not expose write actions. If write actions are added, protect them against CSRF and prevent duplicate submissions as required by the task.
+
+## Verification
 
 ```bash
 npm run build
 npx eslint src/app/api src/lib/mock-agriculture-data.ts
 ```
+
+## Submission Checklist
+
+- [ ] Complete and verify date-range comparisons.
+- [ ] Complete chart-to-record drill-down.
+- [ ] Complete CSV and PDF export.
+- [ ] Verify responsive and accessible behavior.
+- [ ] Deploy and test the preview URL.
+- [ ] Record a short walkthrough video.
+- [ ] Submit the preview URL, repository link, and walkthrough video.
