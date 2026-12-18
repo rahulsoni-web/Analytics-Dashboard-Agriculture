@@ -1,0 +1,503 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Leaf,
+  PackageCheck,
+  UsersRound,
+  Wheat,
+} from "lucide-react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Button } from "@/components/ui/button";
+import type { DashboardPayload, DashboardRange, RecordsPayload } from "@/lib/dashboard-types";
+import type { ProduceDelivery } from "@/lib/mock-agriculture-data";
+
+type IconComponent = typeof Wheat;
+type Trend = "up" | "down" | "same";
+
+type Metric = {
+  label: string;
+  value: string;
+  unit: string;
+  change: string;
+  detail: string;
+  trend: Trend;
+  icon: IconComponent;
+  tone: "green" | "gold" | "blue" | "purple";
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isRange(value: unknown): value is DashboardRange {
+  return isObject(value) && typeof value.from === "string" && typeof value.to === "string";
+}
+
+function isSummary(value: unknown) {
+  return isObject(value)
+    && isNumber(value.productionKg)
+    && isNumber(value.revenueInr)
+    && isNumber(value.activeFarmers)
+    && isNumber(value.deliveryCount);
+}
+
+function isDailyTotals(value: unknown) {
+  return Array.isArray(value) && value.every((item) =>
+    isObject(item)
+    && typeof item.date === "string"
+    && isNumber(item.productionKg)
+    && isNumber(item.revenueInr),
+  );
+}
+
+function isDashboardPayload(value: unknown): value is DashboardPayload {
+  if (!isObject(value) || typeof value.dataSource !== "string" || !isObject(value.current)
+    || !isObject(value.comparison) || !isObject(value.changes)) {
+    return false;
+  }
+
+  return isRange(value.current.range)
+    && isSummary(value.current.summary)
+    && isDailyTotals(value.current.dailyTotals)
+    && isRange(value.comparison.range)
+    && isSummary(value.comparison.summary)
+    && isDailyTotals(value.comparison.dailyTotals)
+    && (value.changes.productionPercent === null || isNumber(value.changes.productionPercent))
+    && (value.changes.revenuePercent === null || isNumber(value.changes.revenuePercent))
+    && isNumber(value.changes.activeFarmers);
+}
+
+function isProduceDelivery(value: unknown): value is ProduceDelivery {
+  return isObject(value)
+    && typeof value.id === "string"
+    && typeof value.date === "string"
+    && typeof value.farmer === "string"
+    && typeof value.crop === "string"
+    && isNumber(value.quantityKg)
+    && isNumber(value.revenueInr);
+}
+
+function isRecordsPayload(value: unknown): value is RecordsPayload {
+  return isObject(value)
+    && typeof value.dataSource === "string"
+    && isRange(value.range)
+    && Array.isArray(value.records)
+    && value.records.every(isProduceDelivery)
+    && isNumber(value.total);
+}
+
+async function fetchPayload<T>(
+  url: string,
+  signal: AbortSignal,
+  isPayload: (value: unknown) => value is T,
+): Promise<T> {
+  const response = await fetch(url, { signal, cache: "no-store" });
+  let body: unknown;
+
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error("The server returned an unreadable response. Please try again.");
+  }
+
+  if (!response.ok) {
+    const message = isObject(body) && typeof body.error === "string"
+      ? body.error
+      : `The request failed (${response.status}). Please try again.`;
+    throw new Error(message);
+  }
+
+  if (!isPayload(body)) {
+    throw new Error("The server returned data in an unexpected format. Please try again.");
+  }
+
+  return body;
+}
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value);
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${value}T00:00:00.000Z`));
+}
+
+function formatRange(range: DashboardRange) {
+  const from = new Date(`${range.from}T00:00:00.000Z`);
+  const to = new Date(`${range.to}T00:00:00.000Z`);
+  const dateFormatter = new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return `${dateFormatter.format(from)} – ${dateFormatter.format(to)}`;
+}
+
+function formatPercentChange(value: number | null) {
+  if (value === null) return "No previous data";
+  if (value === 0) return "No change";
+  return `${value > 0 ? "+" : ""}${value}%`;
+}
+
+function MetricCard({ label, value, unit, change, detail, trend, icon: Icon, tone }: Metric) {
+  const TrendIcon = trend === "down" ? ArrowDownRight : ArrowUpRight;
+  const toneClass = {
+    green: "bg-[#eaf2e8] text-[#4a7c50]",
+    gold: "bg-[#fbf1df] text-[#bb842c]",
+    blue: "bg-[#e9f1f3] text-[#4c7b84]",
+    purple: "bg-[#f0ecf7] text-[#78639c]",
+  }[tone];
+
+  return (
+    <article className="rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)]">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[12px] font-medium text-[#748074]">{label}</h2>
+          <p className="mt-3 flex items-baseline gap-1.5 text-[26px] font-semibold tracking-tight text-[#25372a]">
+            {value}
+            {unit && <span className="text-[12px] font-medium tracking-normal text-[#899187]">{unit}</span>}
+          </p>
+        </div>
+        <span className={`flex size-9 items-center justify-center rounded-xl ${toneClass}`}>
+          <Icon className="size-[17px]" aria-hidden="true" />
+        </span>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className={`inline-flex items-center gap-0.5 text-[11px] font-semibold ${
+          trend === "up" ? "text-[#43824e]" : trend === "down" ? "text-[#9b7450]" : "text-[#728071]"
+        }`}>
+          {trend !== "same" && <TrendIcon className="size-3.5" aria-hidden="true" />}
+          {change}
+        </span>
+        <span className="text-[11px] text-[#9aa197]">{detail}</span>
+      </div>
+    </article>
+  );
+}
+
+function LoadingPanel() {
+  return (
+    <section aria-label="Loading dashboard data" aria-busy="true" className="space-y-5">
+      <p role="status" className="text-xs text-[#728072]">Loading dashboard data…</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {["production", "revenue", "farmers", "deliveries"].map((item) => (
+          <div key={item} className="h-[132px] animate-pulse rounded-2xl border border-[#e9ede6] bg-white p-5">
+            <div className="h-3 w-28 rounded bg-[#edf0e9]" />
+            <div className="mt-5 h-7 w-32 rounded bg-[#edf0e9]" />
+            <div className="mt-4 h-3 w-40 rounded bg-[#f3f5f1]" />
+          </div>
+        ))}
+      </div>
+      <div className="h-[300px] animate-pulse rounded-2xl border border-[#e9ede6] bg-white" />
+      <div className="h-[220px] animate-pulse rounded-2xl border border-[#e9ede6] bg-white" />
+    </section>
+  );
+}
+
+function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <section role="alert" className="rounded-2xl border border-[#efd6cf] bg-white p-6">
+      <h2 className="text-sm font-semibold text-[#8d4737]">Dashboard data couldn’t be loaded</h2>
+      <p className="mt-2 text-sm text-[#725d58]">{message}</p>
+      <Button type="button" onClick={onRetry} variant="outline" className="mt-4 border-[#e8d1ca] text-[#8d4737]">
+        Try again
+      </Button>
+    </section>
+  );
+}
+
+function HarvestTrend({ data }: { data: DashboardPayload }) {
+  const chartData = data.current.dailyTotals.map((item) => ({
+    ...item,
+    label: formatDate(item.date),
+  }));
+  const noData = chartData.length === 0;
+
+  return (
+    <section id="harvest" className="rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-[#2b3c2f]">Harvest overview</h2>
+          <p className="mt-1 text-xs text-[#879187]">Daily production · {formatRange(data.current.range)}</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#788278]">
+          <span className="size-2 rounded-full bg-[#4d8056]" aria-hidden="true" />
+          Production
+        </span>
+      </div>
+      {noData ? (
+        <div className="mt-6 flex h-[214px] items-center justify-center rounded-lg bg-[#fafbf9] text-sm text-[#879187]" role="status">
+          No production data is available for this period.
+        </div>
+      ) : (
+        <div className="mt-6 h-[214px] w-full" role="img" aria-label="Daily production chart for the selected period">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -18 }}>
+              <CartesianGrid stroke="#edf0e9" strokeDasharray="3 5" vertical={false} />
+              <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#98a095", fontSize: 10 }} />
+              <YAxis axisLine={false} tickLine={false} tick={{ fill: "#98a095", fontSize: 10 }} />
+              <Tooltip
+                formatter={(value) => [`${formatNumber(Number(value))} kg`, "Production"]}
+                contentStyle={{ borderRadius: 12, borderColor: "#e9ede6", fontSize: 12 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="productionKg"
+                name="Production"
+                stroke="#4d8056"
+                strokeWidth={3}
+                dot={{ r: 3, fill: "#4d8056", strokeWidth: 0 }}
+                activeDot={{ r: 5 }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      <p className="mt-1 text-[10px] text-[#9aa197]">Sample data · previous-period comparison is shown in the summary cards.</p>
+    </section>
+  );
+}
+
+function CropMix({ records }: { records: ProduceDelivery[] }) {
+  const colors: Record<string, string> = {
+    Rice: "bg-[#467a52]",
+    Onion: "bg-[#d39a45]",
+    Tomato: "bg-[#d16a4d]",
+    Wheat: "bg-[#8a9c51]",
+  };
+  const totalsByCrop = records.reduce<Map<string, number>>((totals, record) => {
+    totals.set(record.crop, (totals.get(record.crop) ?? 0) + record.quantityKg);
+    return totals;
+  }, new Map());
+  const crops = Array.from(totalsByCrop, ([crop, quantityKg]) => ({ crop, quantityKg }))
+    .sort((a, b) => b.quantityKg - a.quantityKg);
+  const totalProduction = crops.reduce((total, crop) => total + crop.quantityKg, 0);
+
+  return (
+    <section className="rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
+      <div>
+        <h2 className="text-sm font-semibold text-[#2b3c2f]">Production by crop</h2>
+        <p className="mt-1 text-xs text-[#879187]">Share of total harvest</p>
+      </div>
+      {crops.length === 0 ? (
+        <div className="mt-6 flex min-h-40 items-center justify-center rounded-lg bg-[#fafbf9] text-sm text-[#879187]" role="status">
+          No crop production data is available for this period.
+        </div>
+      ) : (
+        <div className="mt-6 space-y-5">
+          {crops.map(({ crop, quantityKg }) => {
+            const percent = totalProduction === 0 ? 0 : Math.round((quantityKg / totalProduction) * 100);
+            return (
+              <div key={crop}>
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#465248]">{crop}</span>
+                  <span className="text-[#7f897f]">{formatNumber(quantityKg)} kg</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-[#f0f2ed]" role="img" aria-label={`${crop}: ${formatNumber(quantityKg)} kg, ${percent}% of production`}>
+                  <div className={`h-full rounded-full ${colors[crop] ?? "bg-[#718071]"}`} style={{ width: `${percent}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="mt-6 flex items-center justify-between border-t border-[#eef0eb] pt-4">
+        <span className="text-xs text-[#879187]">Total production</span>
+        <span className="text-sm font-semibold text-[#35473a]">{formatNumber(totalProduction)} kg</span>
+      </div>
+    </section>
+  );
+}
+
+function RecentDeliveries({ records, range }: { records: ProduceDelivery[]; range: DashboardRange }) {
+  const recentRecords = [...records].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+
+  return (
+    <section id="deliveries" className="overflow-hidden rounded-2xl border border-[#e9ede6] bg-white shadow-[0_2px_8px_rgba(39,56,39,0.025)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-6">
+        <div>
+          <h2 className="text-sm font-semibold text-[#2b3c2f]">Recent deliveries</h2>
+          <p className="mt-1 text-xs text-[#879187]">Latest produce collected · {formatRange(range)}</p>
+        </div>
+      </div>
+      {recentRecords.length === 0 ? (
+        <p className="px-6 pb-6 text-sm text-[#879187]" role="status">No deliveries were recorded for this period.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] border-collapse text-left">
+            <thead>
+              <tr className="border-y border-[#eef0eb] bg-[#fafbf9] text-[10px] font-semibold tracking-[0.08em] text-[#8b948a] uppercase">
+                <th scope="col" className="px-6 py-3 font-semibold">Delivery</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Farmer</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Crop</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Date</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">Quantity</th>
+                <th scope="col" className="px-6 py-3 text-right font-semibold">Sales</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recentRecords.map((record) => (
+                <tr key={record.id} className="border-b border-[#f0f2ee] last:border-0">
+                  <th scope="row" className="px-6 py-4 text-xs font-semibold text-[#52785a]">{record.id}</th>
+                  <td className="px-4 py-4 text-xs text-[#4d594f]">{record.farmer}</td>
+                  <td className="px-4 py-4 text-xs text-[#4d594f]">{record.crop}</td>
+                  <td className="px-4 py-4 text-xs text-[#7d877d]">{formatDate(record.date)}</td>
+                  <td className="px-4 py-4 text-right text-xs text-[#4d594f]">{formatNumber(record.quantityKg)} kg</td>
+                  <td className="px-6 py-4 text-right text-xs font-semibold text-[#35473a]">
+                    {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(record.revenueInr)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="px-6 py-3 text-[10px] text-[#9aa197]">Sample records · {records.length} total deliveries</p>
+    </section>
+  );
+}
+
+export function DashboardDataPanel() {
+  const [data, setData] = useState<{ dashboard: DashboardPayload; records: RecordsPayload } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = "from=2026-12-01&to=2026-12-14";
+
+    Promise.all([
+      fetchPayload(`/api/dashboard?${query}`, controller.signal, isDashboardPayload),
+      fetchPayload(`/api/records?${query}`, controller.signal, isRecordsPayload),
+    ])
+      .then(([dashboard, records]) => {
+        setData({ dashboard, records });
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(cause instanceof Error ? cause.message : "An unexpected error occurred. Please try again.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [retryCount]);
+
+  function retry() {
+    setError(null);
+    setLoading(true);
+    setRetryCount((count) => count + 1);
+  }
+
+  if (loading) return <LoadingPanel />;
+  if (error) {
+    return <ErrorPanel message={error} onRetry={retry} />;
+  }
+  if (!data) {
+    return <ErrorPanel message="No dashboard response was received. Please try again." onRetry={retry} />;
+  }
+
+  const { dashboard, records } = data;
+  const summary = dashboard.current.summary;
+  const farmerChange = dashboard.changes.activeFarmers;
+  const metrics: Metric[] = [
+    {
+      label: "Total production",
+      value: formatNumber(summary.productionKg),
+      unit: "kg",
+      change: formatPercentChange(dashboard.changes.productionPercent),
+      detail: "vs previous period",
+      trend: dashboard.changes.productionPercent === null || dashboard.changes.productionPercent === 0
+        ? "same"
+        : dashboard.changes.productionPercent > 0 ? "up" : "down",
+      icon: Wheat,
+      tone: "green",
+    },
+    {
+      label: "Sales revenue",
+      value: new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(summary.revenueInr),
+      unit: "",
+      change: formatPercentChange(dashboard.changes.revenuePercent),
+      detail: "vs previous period",
+      trend: dashboard.changes.revenuePercent === null || dashboard.changes.revenuePercent === 0
+        ? "same"
+        : dashboard.changes.revenuePercent > 0 ? "up" : "down",
+      icon: Leaf,
+      tone: "gold",
+    },
+    {
+      label: "Active farmers",
+      value: formatNumber(summary.activeFarmers),
+      unit: "farmers",
+      change: farmerChange === 0 ? "No change" : `${farmerChange > 0 ? "+" : ""}${farmerChange} farmers`,
+      detail: "vs previous period",
+      trend: farmerChange === 0 ? "same" : farmerChange > 0 ? "up" : "down",
+      icon: UsersRound,
+      tone: "blue",
+    },
+    {
+      label: "Produce deliveries",
+      value: formatNumber(summary.deliveryCount),
+      unit: "deliveries",
+      change: "Selected period",
+      detail: formatRange(dashboard.current.range),
+      trend: "same",
+      icon: PackageCheck,
+      tone: "purple",
+    },
+  ];
+
+  return (
+    <>
+      <div className="mb-3 flex items-center gap-2">
+        <span className="rounded-full border border-[#e8ecdf] bg-[#f0f4e8] px-2.5 py-1 text-[10px] font-semibold tracking-wide text-[#688047] uppercase">
+          {dashboard.dataSource === "sample" ? "Sample data" : dashboard.dataSource}
+        </span>
+        <span className="text-[10px] text-[#929a90]">
+          {formatRange(dashboard.current.range)} · compared with {formatRange(dashboard.comparison.range)}
+        </span>
+      </div>
+
+      {summary.deliveryCount === 0 && (
+        <p className="mb-4 rounded-lg border border-[#e9ede6] bg-white p-4 text-sm text-[#728072]" role="status">
+          No dashboard records were found for the selected period.
+        </p>
+      )}
+
+      <section aria-label="Key performance indicators" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {metrics.map((metric) => <MetricCard key={metric.label} {...metric} />)}
+      </section>
+
+      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)]">
+        <HarvestTrend data={dashboard} />
+        <CropMix records={records.records} />
+      </div>
+
+      <div id="farmers" className="mt-5">
+        <RecentDeliveries records={records.records} range={records.range} />
+      </div>
+    </>
+  );
+}
