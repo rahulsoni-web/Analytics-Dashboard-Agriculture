@@ -1,6 +1,5 @@
 import {
   Bell,
-  CalendarDays,
   ChevronDown,
   CircleHelp,
   LayoutDashboard,
@@ -97,11 +96,6 @@ export function DashboardShell() {
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            <span className="hidden items-center gap-2 rounded-full border border-[#ecefe9] bg-[#fbfcfa] px-3 py-2 text-[11px] font-medium text-[#6e7c6f] sm:inline-flex">
-              <CalendarDays className="size-3.5" aria-hidden="true" />
-              Dec 01 – Dec 14, 2026
-              <ChevronDown className="size-3.5" aria-hidden="true" />
-            </span>
             <Button variant="outline" size="icon" aria-label="Notifications" className="relative size-9 rounded-xl border-[#e8ebe4] text-[#68756a]">
               <Bell aria-hidden="true" />
               <span className="absolute right-2 top-2 size-1.5 rounded-full bg-[#d8874d]" />
@@ -127,13 +121,9 @@ export function DashboardShell() {
 
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-medium text-[#809080]">Friday, December 18, 2026</p>
-              <h1 className="mt-1 text-[25px] font-semibold tracking-tight text-[#27392c] sm:text-[30px]">Good morning, Anita <span aria-hidden="true">🌱</span></h1>
+              <p className="text-xs font-medium text-[#809080]">Farmer-producer organization</p>
+              <h1 className="mt-1 text-[25px] font-semibold tracking-tight text-[#27392c] sm:text-[30px]">Analytics overview <span aria-hidden="true">🌱</span></h1>
               <p className="mt-1.5 max-w-xl text-xs leading-5 text-[#7e887d]">Here’s how your cooperative’s harvest and sales are looking.</p>
-            </div>
-            <div className="flex items-center gap-2 rounded-lg border border-[#e6eae2] bg-white px-3 py-2 text-[11px] text-[#69766b] sm:hidden" aria-label="Selected date range: December 1 to December 14, 2026">
-              <CalendarDays className="size-3.5" aria-hidden="true" />
-              Dec 01 – Dec 14, 2026
             </div>
           </div>
 

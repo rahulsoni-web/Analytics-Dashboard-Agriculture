@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -21,6 +21,21 @@ import {
 import { Button } from "@/components/ui/button";
 import type { DashboardPayload, DashboardRange, RecordsPayload } from "@/lib/dashboard-types";
 import type { ProduceDelivery } from "@/lib/mock-agriculture-data";
+
+type ComparisonMode = "previous" | "custom";
+type DashboardFilters = DashboardRange & {
+  comparisonMode: ComparisonMode;
+  compareFrom: string;
+  compareTo: string;
+};
+
+const initialFilters: DashboardFilters = {
+  from: "2026-12-01",
+  to: "2026-12-14",
+  comparisonMode: "previous",
+  compareFrom: "2026-11-17",
+  compareTo: "2026-11-30",
+};
 
 type IconComponent = typeof Wheat;
 type Trend = "up" | "down" | "same";
@@ -159,6 +174,149 @@ function formatPercentChange(value: number | null) {
   return `${value > 0 ? "+" : ""}${value}%`;
 }
 
+function isValidDateInput(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function daysBetweenInclusive(range: DashboardRange) {
+  const from = new Date(`${range.from}T00:00:00.000Z`).getTime();
+  const to = new Date(`${range.to}T00:00:00.000Z`).getTime();
+  return Math.round((to - from) / 86_400_000) + 1;
+}
+
+function addDays(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function buildComparisonChartData(data: DashboardPayload) {
+  const currentRangeLength = daysBetweenInclusive(data.current.range);
+  const comparisonRangeLength = daysBetweenInclusive(data.comparison.range);
+  const currentTotals = new Map(data.current.dailyTotals.map((item) => [item.date, item.productionKg]));
+  const comparisonTotals = new Map(data.comparison.dailyTotals.map((item) => [item.date, item.productionKg]));
+  const totalDays = Math.max(currentRangeLength, comparisonRangeLength);
+
+  return Array.from({ length: totalDays }, (_, index) => {
+    const currentDate = addDays(data.current.range.from, index);
+    const comparisonDate = addDays(data.comparison.range.from, index);
+    return {
+      day: `Day ${index + 1}`,
+      currentDate,
+      comparisonDate,
+      productionKg: currentDate <= data.current.range.to ? currentTotals.get(currentDate) ?? 0 : null,
+      comparisonProductionKg: comparisonDate <= data.comparison.range.to
+        ? comparisonTotals.get(comparisonDate) ?? 0
+        : null,
+    };
+  });
+}
+
+function DateRangeControls({
+  filters,
+  onFiltersChange,
+  onApply,
+  loading,
+  error,
+}: {
+  filters: DashboardFilters;
+  onFiltersChange: (filters: DashboardFilters) => void;
+  onApply: (event: FormEvent<HTMLFormElement>) => void;
+  loading: boolean;
+  error: string | null;
+}) {
+  return (
+    <form
+      onSubmit={onApply}
+      aria-label="Dashboard date ranges"
+      className="mb-5 rounded-2xl border border-[#e9ede6] bg-white p-4 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-5"
+    >
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end">
+        <fieldset className="min-w-0">
+          <legend className="mb-2 text-xs font-semibold text-[#465248]">Current period</legend>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="min-w-0 text-[11px] text-[#788278]">
+              From
+              <input
+                type="date"
+                required
+                value={filters.from}
+                max={filters.to}
+                onChange={(event) => onFiltersChange({ ...filters, from: event.target.value })}
+                className="mt-1 block h-10 w-full rounded-lg border border-[#e3e8df] bg-white px-2 text-xs text-[#35473a] outline-none focus-visible:ring-2 focus-visible:ring-[#4d8056]/40"
+              />
+            </label>
+            <label className="min-w-0 text-[11px] text-[#788278]">
+              To
+              <input
+                type="date"
+                required
+                value={filters.to}
+                min={filters.from}
+                onChange={(event) => onFiltersChange({ ...filters, to: event.target.value })}
+                className="mt-1 block h-10 w-full rounded-lg border border-[#e3e8df] bg-white px-2 text-xs text-[#35473a] outline-none focus-visible:ring-2 focus-visible:ring-[#4d8056]/40"
+              />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset className="min-w-0">
+          <legend className="mb-2 text-xs font-semibold text-[#465248]">Compare with</legend>
+          <label className="sr-only" htmlFor="comparison-mode">Comparison period</label>
+          <select
+            id="comparison-mode"
+            value={filters.comparisonMode}
+            onChange={(event) => onFiltersChange({
+              ...filters,
+              comparisonMode: event.target.value === "custom" ? "custom" : "previous",
+            })}
+            className="h-10 w-full rounded-lg border border-[#e3e8df] bg-white px-3 text-xs text-[#35473a] outline-none focus-visible:ring-2 focus-visible:ring-[#4d8056]/40"
+          >
+            <option value="previous">Previous period</option>
+            <option value="custom">Custom date range</option>
+          </select>
+          {filters.comparisonMode === "custom" && (
+            <div className="mt-2 grid grid-cols-2 gap-3">
+              <label className="min-w-0 text-[11px] text-[#788278]">
+                From
+                <input
+                  type="date"
+                  required
+                  value={filters.compareFrom}
+                  max={filters.compareTo}
+                  onChange={(event) => onFiltersChange({ ...filters, compareFrom: event.target.value })}
+                  className="mt-1 block h-10 w-full rounded-lg border border-[#e3e8df] bg-white px-2 text-xs text-[#35473a] outline-none focus-visible:ring-2 focus-visible:ring-[#4d8056]/40"
+                />
+              </label>
+              <label className="min-w-0 text-[11px] text-[#788278]">
+                To
+                <input
+                  type="date"
+                  required
+                  value={filters.compareTo}
+                  min={filters.compareFrom}
+                  onChange={(event) => onFiltersChange({ ...filters, compareTo: event.target.value })}
+                  className="mt-1 block h-10 w-full rounded-lg border border-[#e3e8df] bg-white px-2 text-xs text-[#35473a] outline-none focus-visible:ring-2 focus-visible:ring-[#4d8056]/40"
+                />
+              </label>
+            </div>
+          )}
+        </fieldset>
+
+        <Button type="submit" disabled={loading} className="h-10 w-full bg-[#3d7149] text-white hover:bg-[#315f3c] xl:w-auto">
+          {loading ? "Updating…" : "Apply date ranges"}
+        </Button>
+      </div>
+      <p className="mt-3 text-[10px] text-[#929a90]">
+        Comparison values are calculated by comparing totals from each selected period.
+      </p>
+      {error && <p className="mt-2 text-xs text-[#a14635]" role="alert">{error}</p>}
+    </form>
+  );
+}
+
 function MetricCard({ label, value, unit, change, detail, trend, icon: Icon, tone }: Metric) {
   const TrendIcon = trend === "down" ? ArrowDownRight : ArrowUpRight;
   const toneClass = {
@@ -227,53 +385,75 @@ function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void
 }
 
 function HarvestTrend({ data }: { data: DashboardPayload }) {
-  const chartData = data.current.dailyTotals.map((item) => ({
-    ...item,
-    label: formatDate(item.date),
-  }));
-  const noData = chartData.length === 0;
+  const chartData = buildComparisonChartData(data);
+  const noData = data.current.dailyTotals.length === 0 && data.comparison.dailyTotals.length === 0;
 
   return (
     <section id="harvest" className="rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-[#2b3c2f]">Harvest overview</h2>
-          <p className="mt-1 text-xs text-[#879187]">Daily production · {formatRange(data.current.range)}</p>
+          <p className="mt-1 text-xs text-[#879187]">
+            Production by day · current period vs {formatRange(data.comparison.range)}
+          </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#788278]">
-          <span className="size-2 rounded-full bg-[#4d8056]" aria-hidden="true" />
-          Production
-        </span>
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#788278]" aria-label="Chart legend">
+          <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#4d8056]" aria-hidden="true" />Current</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#d9ae63]" aria-hidden="true" />Comparison</span>
+        </div>
       </div>
       {noData ? (
         <div className="mt-6 flex h-[214px] items-center justify-center rounded-lg bg-[#fafbf9] text-sm text-[#879187]" role="status">
           No production data is available for this period.
         </div>
       ) : (
-        <div className="mt-6 h-[214px] w-full" role="img" aria-label="Daily production chart for the selected period">
+        <div className="mt-6 h-[214px] w-full" role="img" aria-label="Daily production comparison chart for the selected and comparison periods">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -18 }}>
               <CartesianGrid stroke="#edf0e9" strokeDasharray="3 5" vertical={false} />
-              <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#98a095", fontSize: 10 }} />
+              <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: "#98a095", fontSize: 10 }} />
               <YAxis axisLine={false} tickLine={false} tick={{ fill: "#98a095", fontSize: 10 }} />
               <Tooltip
-                formatter={(value) => [`${formatNumber(Number(value))} kg`, "Production"]}
+                labelFormatter={(label, payload) => {
+                  const point = payload?.[0]?.payload;
+                  if (!isObject(point) || typeof point.currentDate !== "string") return label;
+                  const comparisonDate = point.comparisonDate;
+                  return typeof comparisonDate === "string"
+                    ? `${formatDate(point.currentDate)} vs ${formatDate(comparisonDate)}`
+                    : formatDate(point.currentDate);
+                }}
+                formatter={(value, name) => [
+                  value === null ? "—" : `${formatNumber(Number(value))} kg`,
+                  name === "Current period" ? "Current period" : "Comparison period",
+                ]}
                 contentStyle={{ borderRadius: 12, borderColor: "#e9ede6", fontSize: 12 }}
               />
               <Line
                 type="monotone"
                 dataKey="productionKg"
-                name="Production"
+                name="Current period"
                 stroke="#4d8056"
                 strokeWidth={3}
                 dot={{ r: 3, fill: "#4d8056", strokeWidth: 0 }}
+                activeDot={{ r: 5 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="comparisonProductionKg"
+                name="Comparison period"
+                stroke="#d9ae63"
+                strokeWidth={2.5}
+                strokeDasharray="5 6"
+                dot={{ r: 3, fill: "#d9ae63", strokeWidth: 0 }}
                 activeDot={{ r: 5 }}
               />
             </LineChart>
           </ResponsiveContainer>
         </div>
       )}
-      <p className="mt-1 text-[10px] text-[#9aa197]">Sample data · previous-period comparison is shown in the summary cards.</p>
+      <p className="mt-1 text-[10px] text-[#9aa197]">
+        {formatRange(data.current.range)} compared with {formatRange(data.comparison.range)} · sample data
+      </p>
     </section>
   );
 }
@@ -381,15 +561,29 @@ export function DashboardDataPanel() {
   const [data, setData] = useState<{ dashboard: DashboardPayload; records: RecordsPayload } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<DashboardFilters>(initialFilters);
+  const [appliedFilters, setAppliedFilters] = useState<DashboardFilters>(initialFilters);
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = "from=2026-12-01&to=2026-12-14";
+    const dashboardQuery = new URLSearchParams({
+      from: appliedFilters.from,
+      to: appliedFilters.to,
+    });
+    if (appliedFilters.comparisonMode === "custom") {
+      dashboardQuery.set("compareFrom", appliedFilters.compareFrom);
+      dashboardQuery.set("compareTo", appliedFilters.compareTo);
+    }
+    const recordsQuery = new URLSearchParams({
+      from: appliedFilters.from,
+      to: appliedFilters.to,
+    });
 
     Promise.all([
-      fetchPayload(`/api/dashboard?${query}`, controller.signal, isDashboardPayload),
-      fetchPayload(`/api/records?${query}`, controller.signal, isRecordsPayload),
+      fetchPayload(`/api/dashboard?${dashboardQuery}`, controller.signal, isDashboardPayload),
+      fetchPayload(`/api/records?${recordsQuery}`, controller.signal, isRecordsPayload),
     ])
       .then(([dashboard, records]) => {
         setData({ dashboard, records });
@@ -403,7 +597,30 @@ export function DashboardDataPanel() {
       });
 
     return () => controller.abort();
-  }, [retryCount]);
+  }, [appliedFilters, retryCount]);
+
+  function applyDateRanges(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFilterError(null);
+    if (!isValidDateInput(filters.from) || !isValidDateInput(filters.to) || filters.from > filters.to) {
+      setFilterError("Choose a valid current period with the start date on or before the end date.");
+      return;
+    }
+    if (
+      filters.comparisonMode === "custom"
+      && (!isValidDateInput(filters.compareFrom)
+        || !isValidDateInput(filters.compareTo)
+        || filters.compareFrom > filters.compareTo)
+    ) {
+      setFilterError("Choose a valid comparison period with the start date on or before the end date.");
+      return;
+    }
+
+    setError(null);
+    setLoading(true);
+    setData(null);
+    setAppliedFilters({ ...filters });
+  }
 
   function retry() {
     setError(null);
@@ -411,12 +628,25 @@ export function DashboardDataPanel() {
     setRetryCount((count) => count + 1);
   }
 
-  if (loading) return <LoadingPanel />;
+  const dateRangeControls = (
+    <DateRangeControls
+      filters={filters}
+      onFiltersChange={(nextFilters) => {
+        setFilters(nextFilters);
+        setFilterError(null);
+      }}
+      onApply={applyDateRanges}
+      loading={loading}
+      error={filterError}
+    />
+  );
+
+  if (loading) return <>{dateRangeControls}<LoadingPanel /></>;
   if (error) {
-    return <ErrorPanel message={error} onRetry={retry} />;
+    return <>{dateRangeControls}<ErrorPanel message={error} onRetry={retry} /></>;
   }
   if (!data) {
-    return <ErrorPanel message="No dashboard response was received. Please try again." onRetry={retry} />;
+    return <>{dateRangeControls}<ErrorPanel message="No dashboard response was received. Please try again." onRetry={retry} /></>;
   }
 
   const { dashboard, records } = data;
@@ -471,6 +701,7 @@ export function DashboardDataPanel() {
 
   return (
     <>
+      {dateRangeControls}
       <div className="mb-3 flex items-center gap-2">
         <span className="rounded-full border border-[#e8ecdf] bg-[#f0f4e8] px-2.5 py-1 text-[10px] font-semibold tracking-wide text-[#688047] uppercase">
           {dashboard.dataSource === "sample" ? "Sample data" : dashboard.dataSource}
