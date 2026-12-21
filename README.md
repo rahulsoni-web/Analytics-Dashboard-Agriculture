@@ -18,7 +18,7 @@ A responsive analytics dashboard for a farmer-producer organization to review ha
 - **Day 2 — Dashboard foundation:** Build the responsive dashboard layout, navigation, KPI cards, chart areas, and record-list area. **Complete**
 - **Day 3 — API integration:** Connect the dashboard to the API and handle loading, error, and empty states. **Complete**
 - **Day 4 — Date comparisons:** Add date-range controls and interactive charts comparing the selected period with a previous period. **Complete**
-- **Day 5 — Record drill-down:** Let users select chart data and inspect the associated produce-delivery records.
+- **Day 5 — Record drill-down:** Let users select chart data and inspect the associated produce-delivery records. **Complete**
 - **Day 6 — Export and accessibility:** Add CSV/PDF export and verify keyboard access, screen-reader labels, and responsive behavior. Protect any write actions against CSRF and duplicate submissions.
 - **Day 7 — Verification and submission:** Run checks, deploy a preview, record a short walkthrough, and prepare the submission links.
 
@@ -71,8 +71,8 @@ npx eslint src/app/api src/lib/mock-agriculture-data.ts
 
 ## Submission Checklist
 
-- [ ] Complete and verify date-range comparisons.
-- [ ] Complete chart-to-record drill-down.
+- [x] Complete and verify date-range comparisons.
+- [x] Complete chart-to-record drill-down.
 - [ ] Complete CSV and PDF export.
 - [ ] Verify responsive and accessible behavior.
 - [ ] Deploy and test the preview URL.

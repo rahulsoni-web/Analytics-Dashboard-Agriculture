@@ -17,6 +17,7 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  type MouseHandlerDataParam,
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import type { DashboardPayload, DashboardRange, RecordsPayload } from "@/lib/dashboard-types";
@@ -387,6 +388,73 @@ function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void
 function HarvestTrend({ data }: { data: DashboardPayload }) {
   const chartData = buildComparisonChartData(data);
   const noData = data.current.dailyTotals.length === 0 && data.comparison.dailyTotals.length === 0;
+  const [selectedPeriod, setSelectedPeriod] = useState<"current" | "comparison">("current");
+  const [selectedDate, setSelectedDate] = useState("");
+  const [drilldownRetry, setDrilldownRetry] = useState(0);
+  const [drilldownSelection, setDrilldownSelection] = useState<{
+    date: string;
+    period: "current" | "comparison";
+  } | null>(null);
+  const [drilldown, setDrilldown] = useState<{
+    date: string;
+    period: "current" | "comparison";
+    records: ProduceDelivery[];
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
+
+  const selectedDailyTotals = selectedPeriod === "current"
+    ? data.current.dailyTotals
+    : data.comparison.dailyTotals;
+  const availableDates = selectedDailyTotals.map((item) => item.date);
+  const dateForSelection = availableDates.includes(selectedDate)
+    ? selectedDate
+    : availableDates[0] ?? "";
+
+  useEffect(() => {
+    if (!drilldownSelection) return;
+    const controller = new AbortController();
+    const { date, period } = drilldownSelection;
+    const query = new URLSearchParams({ from: date, to: date });
+
+    fetchPayload(`/api/records?${query}`, controller.signal, isRecordsPayload)
+      .then((response) => {
+        setDrilldown((current) => current && current.date === date && current.period === period
+          ? { ...current, records: response.records, loading: false, error: null }
+          : current);
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setDrilldown((current) => current && current.date === date && current.period === period
+          ? {
+            ...current,
+            loading: false,
+            error: cause instanceof Error ? cause.message : "Could not load records for this chart point.",
+          }
+          : current);
+      });
+
+    return () => controller.abort();
+  }, [drilldownRetry, drilldownSelection]);
+
+  function chooseDate(date: string, period: "current" | "comparison") {
+    setSelectedDate(date);
+    setSelectedPeriod(period);
+    setDrilldownSelection({ date, period });
+    setDrilldown({ date, period, records: [], loading: true, error: null });
+  }
+
+  function handleChartClick(state: MouseHandlerDataParam) {
+    if (typeof state.activeTooltipIndex !== "number") return;
+    const point = chartData[state.activeTooltipIndex];
+    if (!point) return;
+    const period = state.activeDataKey === "comparisonProductionKg" ? "comparison" : "current";
+    const date = period === "comparison" ? point.comparisonDate : point.currentDate;
+    const range = period === "comparison" ? data.comparison.range : data.current.range;
+    if (date >= range.from && date <= range.to) {
+      chooseDate(date, period);
+    }
+  }
 
   return (
     <section id="harvest" className="rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
@@ -407,9 +475,9 @@ function HarvestTrend({ data }: { data: DashboardPayload }) {
           No production data is available for this period.
         </div>
       ) : (
-        <div className="mt-6 h-[214px] w-full" role="img" aria-label="Daily production comparison chart for the selected and comparison periods">
+        <div className="mt-6 h-[214px] w-full" role="img" aria-label="Daily production comparison chart. Click a data point to view its delivery records.">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -18 }}>
+            <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -18 }} onClick={handleChartClick}>
               <CartesianGrid stroke="#edf0e9" strokeDasharray="3 5" vertical={false} />
               <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: "#98a095", fontSize: 10 }} />
               <YAxis axisLine={false} tickLine={false} tick={{ fill: "#98a095", fontSize: 10 }} />
@@ -450,6 +518,127 @@ function HarvestTrend({ data }: { data: DashboardPayload }) {
             </LineChart>
           </ResponsiveContainer>
         </div>
+      )}
+      {!noData && (
+        <div className="mt-4 flex flex-col gap-3 rounded-xl bg-[#f8faf7] p-3 sm:flex-row sm:items-end">
+          <label className="flex-1 text-[11px] font-medium text-[#68756a]">
+            Or choose a date to view its records
+            <select
+              value={selectedPeriod}
+              onChange={(event) => {
+                const period = event.target.value === "comparison" ? "comparison" : "current";
+                setSelectedPeriod(period);
+                setSelectedDate("");
+              }}
+              className="mt-1 block h-10 w-full rounded-lg border border-[#e3e8df] bg-white px-3 text-xs text-[#35473a] outline-none focus-visible:ring-2 focus-visible:ring-[#4d8056]/40"
+              aria-label="Period for record drill-down"
+            >
+              <option value="current">Current period</option>
+              <option value="comparison">Comparison period</option>
+            </select>
+          </label>
+          <label className="flex-1 text-[11px] font-medium text-[#68756a]">
+            Date with deliveries
+            <select
+              value={dateForSelection}
+              onChange={(event) => setSelectedDate(event.target.value)}
+              className="mt-1 block h-10 w-full rounded-lg border border-[#e3e8df] bg-white px-3 text-xs text-[#35473a] outline-none focus-visible:ring-2 focus-visible:ring-[#4d8056]/40"
+              aria-label="Date for record drill-down"
+              disabled={availableDates.length === 0}
+            >
+              {availableDates.length === 0
+                ? <option value="">No delivery dates available</option>
+                : availableDates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
+            </select>
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 border-[#dce6d9] text-[#356843]"
+            disabled={!dateForSelection || drilldown?.loading === true}
+            onClick={() => chooseDate(dateForSelection, selectedPeriod)}
+          >
+            View records
+          </Button>
+        </div>
+      )}
+      {drilldown && (
+        <section
+          aria-label={`Delivery records for ${formatDate(drilldown.date)}`}
+          aria-live="polite"
+          className="mt-4 overflow-hidden rounded-xl border border-[#e5ebe1] bg-white"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eef0eb] px-4 py-4">
+            <div>
+              <h3 className="text-sm font-semibold text-[#2b3c2f]">
+                Records for {formatDate(drilldown.date)}
+              </h3>
+              <p className="mt-1 text-xs text-[#879187]">
+                {drilldown.period === "current" ? "Current period" : "Comparison period"} · sample data
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDrilldown(null);
+                setDrilldownSelection(null);
+              }}
+              aria-label="Close chart record details"
+            >
+              Close
+            </Button>
+          </div>
+          {drilldown.loading ? (
+            <p className="px-4 py-5 text-sm text-[#728072]" role="status">Loading records...</p>
+          ) : drilldown.error ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4" role="alert">
+              <p className="text-sm text-[#8d4737]">{drilldown.error}</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setDrilldown({ ...drilldown, loading: true, error: null });
+                  setDrilldownRetry((count) => count + 1);
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : drilldown.records.length === 0 ? (
+            <p className="px-4 py-5 text-sm text-[#879187]" role="status">
+              No delivery records were found for this chart date.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-[#eef0eb] bg-[#fafbf9] text-[10px] font-semibold tracking-[0.08em] text-[#8b948a] uppercase">
+                    <th scope="col" className="px-4 py-3">Delivery</th>
+                    <th scope="col" className="px-4 py-3">Farmer</th>
+                    <th scope="col" className="px-4 py-3">Crop</th>
+                    <th scope="col" className="px-4 py-3 text-right">Quantity</th>
+                    <th scope="col" className="px-4 py-3 text-right">Sales</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {drilldown.records.map((record) => (
+                    <tr key={record.id} className="border-b border-[#f0f2ee] last:border-0">
+                      <th scope="row" className="px-4 py-3 text-xs font-semibold text-[#52785a]">{record.id}</th>
+                      <td className="px-4 py-3 text-xs text-[#4d594f]">{record.farmer}</td>
+                      <td className="px-4 py-3 text-xs text-[#4d594f]">{record.crop}</td>
+                      <td className="px-4 py-3 text-right text-xs text-[#4d594f]">{formatNumber(record.quantityKg)} kg</td>
+                      <td className="px-4 py-3 text-right text-xs font-semibold text-[#35473a]">
+                        {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(record.revenueInr)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
       <p className="mt-1 text-[10px] text-[#9aa197]">
         {formatRange(data.current.range)} compared with {formatRange(data.comparison.range)} · sample data
