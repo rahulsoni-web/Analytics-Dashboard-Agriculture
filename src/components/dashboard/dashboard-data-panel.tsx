@@ -4,8 +4,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
+  Download,
   Leaf,
   PackageCheck,
+  Printer,
   UsersRound,
   Wheat,
 } from "lucide-react";
@@ -103,6 +105,7 @@ function isProduceDelivery(value: unknown): value is ProduceDelivery {
     && typeof value.id === "string"
     && typeof value.date === "string"
     && typeof value.farmer === "string"
+    && typeof value.region === "string"
     && typeof value.crop === "string"
     && isNumber(value.quantityKg)
     && isNumber(value.revenueInr);
@@ -147,6 +150,12 @@ async function fetchPayload<T>(
 
 function formatNumber(value: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value);
+}
+
+function csvField(value: string | number) {
+  const text = String(value);
+  const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
 }
 
 function formatDate(value: string) {
@@ -457,7 +466,7 @@ function HarvestTrend({ data }: { data: DashboardPayload }) {
   }
 
   return (
-    <section id="harvest" className="rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
+    <section id="harvest" className="scroll-mt-24 rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-[#2b3c2f]">Harvest overview</h2>
@@ -475,7 +484,12 @@ function HarvestTrend({ data }: { data: DashboardPayload }) {
           No production data is available for this period.
         </div>
       ) : (
-        <div className="mt-6 h-[214px] w-full" role="img" aria-label="Daily production comparison chart. Click a data point to view its delivery records.">
+        <div
+          className="mt-6 h-[214px] w-full"
+          role="img"
+          aria-label="Daily production comparison chart."
+          aria-describedby="harvest-chart-help"
+        >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -18 }} onClick={handleChartClick}>
               <CartesianGrid stroke="#edf0e9" strokeDasharray="3 5" vertical={false} />
@@ -562,6 +576,10 @@ function HarvestTrend({ data }: { data: DashboardPayload }) {
           </Button>
         </div>
       )}
+      <p id="harvest-chart-help" className="sr-only">
+        To inspect delivery records, use the period and date selectors below the chart, then choose View records.
+        These controls can be used with a keyboard.
+      </p>
       {drilldown && (
         <section
           aria-label={`Delivery records for ${formatDate(drilldown.date)}`}
@@ -613,10 +631,14 @@ function HarvestTrend({ data }: { data: DashboardPayload }) {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] border-collapse text-left">
+                <caption className="sr-only">
+                  Delivery records for {formatDate(drilldown.date)} in the {drilldown.period} period
+                </caption>
                 <thead>
                   <tr className="border-b border-[#eef0eb] bg-[#fafbf9] text-[10px] font-semibold tracking-[0.08em] text-[#8b948a] uppercase">
                     <th scope="col" className="px-4 py-3">Delivery</th>
                     <th scope="col" className="px-4 py-3">Farmer</th>
+                    <th scope="col" className="px-4 py-3">Region</th>
                     <th scope="col" className="px-4 py-3">Crop</th>
                     <th scope="col" className="px-4 py-3 text-right">Quantity</th>
                     <th scope="col" className="px-4 py-3 text-right">Sales</th>
@@ -627,6 +649,7 @@ function HarvestTrend({ data }: { data: DashboardPayload }) {
                     <tr key={record.id} className="border-b border-[#f0f2ee] last:border-0">
                       <th scope="row" className="px-4 py-3 text-xs font-semibold text-[#52785a]">{record.id}</th>
                       <td className="px-4 py-3 text-xs text-[#4d594f]">{record.farmer}</td>
+                      <td className="px-4 py-3 text-xs text-[#4d594f]">{record.region}</td>
                       <td className="px-4 py-3 text-xs text-[#4d594f]">{record.crop}</td>
                       <td className="px-4 py-3 text-right text-xs text-[#4d594f]">{formatNumber(record.quantityKg)} kg</td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-[#35473a]">
@@ -698,11 +721,146 @@ function CropMix({ records }: { records: ProduceDelivery[] }) {
   );
 }
 
+function RegionalPerformance({ records }: { records: ProduceDelivery[] }) {
+  const regions = Array.from(
+    records.reduce((totals, record) => {
+      const region = totals.get(record.region) ?? {
+        farmers: new Set<string>(),
+        deliveries: 0,
+        productionKg: 0,
+        revenueInr: 0,
+      };
+      region.farmers.add(record.farmer);
+      region.deliveries += 1;
+      region.productionKg += record.quantityKg;
+      region.revenueInr += record.revenueInr;
+      totals.set(record.region, region);
+      return totals;
+    }, new Map<string, {
+      farmers: Set<string>;
+      deliveries: number;
+      productionKg: number;
+      revenueInr: number;
+    }>()),
+    ([region, totals]) => ({ region, ...totals }),
+  ).sort((a, b) => b.productionKg - a.productionKg);
+  const totalProduction = regions.reduce((total, region) => total + region.productionKg, 0);
+
+  return (
+    <section id="regions" aria-labelledby="regions-heading" className="scroll-mt-24 rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id="regions-heading" className="text-sm font-semibold text-[#2b3c2f]">Regional performance</h2>
+          <p className="mt-1 text-xs text-[#879187]">Production and delivery activity by sample region</p>
+        </div>
+        <span className="rounded-full border border-[#e8ecdf] bg-[#f0f4e8] px-2.5 py-1 text-[10px] font-semibold text-[#688047]">
+          Selected period
+        </span>
+      </div>
+      {regions.length === 0 ? (
+        <p className="mt-5 rounded-lg bg-[#fafbf9] p-4 text-sm text-[#879187]" role="status">
+          No regional delivery data is available for this period.
+        </p>
+      ) : (
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full min-w-[500px] border-collapse text-left">
+            <caption className="sr-only">Farmer participation and delivery totals by sample region for the selected period</caption>
+            <thead>
+              <tr className="border-y border-[#eef0eb] bg-[#fafbf9] text-[10px] font-semibold tracking-[0.08em] text-[#8b948a] uppercase">
+                <th scope="col" className="px-3 py-3">Region</th>
+                <th scope="col" className="px-3 py-3 text-right">Farmers</th>
+                <th scope="col" className="px-3 py-3 text-right">Deliveries</th>
+                <th scope="col" className="px-3 py-3 text-right">Production</th>
+                <th scope="col" className="px-3 py-3 text-right">Sales</th>
+              </tr>
+            </thead>
+            <tbody>
+              {regions.map((region) => {
+                const share = totalProduction === 0 ? 0 : Math.round((region.productionKg / totalProduction) * 100);
+                return (
+                  <tr key={region.region} className="border-b border-[#f0f2ee] last:border-0">
+                    <th scope="row" className="px-3 py-3 text-xs font-semibold text-[#35473a]">{region.region}</th>
+                    <td className="px-3 py-3 text-right text-xs text-[#4d594f]">{region.farmers.size}</td>
+                    <td className="px-3 py-3 text-right text-xs text-[#4d594f]">{region.deliveries}</td>
+                    <td className="px-3 py-3 text-right text-xs text-[#4d594f]">
+                      <span>{formatNumber(region.productionKg)} kg</span>
+                      <span className="ml-2 text-[10px] text-[#879187]">({share}%)</span>
+                    </td>
+                    <td className="px-3 py-3 text-right text-xs text-[#4d594f]">
+                      {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(region.revenueInr)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="mt-3 text-[10px] text-[#9aa197]">Region assignments are illustrative sample data, not real locations.</p>
+    </section>
+  );
+}
+
+function FarmerActivity({ records }: { records: ProduceDelivery[] }) {
+  const farmers = Array.from(
+    records.reduce((totals, record) => {
+      const farmer = totals.get(record.farmer) ?? {
+        region: record.region,
+        deliveries: 0,
+        productionKg: 0,
+      };
+      farmer.deliveries += 1;
+      farmer.productionKg += record.quantityKg;
+      totals.set(record.farmer, farmer);
+      return totals;
+    }, new Map<string, { region: string; deliveries: number; productionKg: number }>()),
+    ([name, totals]) => ({ name, ...totals }),
+  ).sort((a, b) => b.productionKg - a.productionKg);
+
+  return (
+    <section id="farmers" aria-labelledby="farmers-heading" className="scroll-mt-24 rounded-2xl border border-[#e9ede6] bg-white p-5 shadow-[0_2px_8px_rgba(39,56,39,0.025)] sm:p-6">
+      <div>
+        <h2 id="farmers-heading" className="text-sm font-semibold text-[#2b3c2f]">Farmer participation</h2>
+        <p className="mt-1 text-xs text-[#879187]">Farmers with deliveries in the selected period</p>
+      </div>
+      {farmers.length === 0 ? (
+        <p className="mt-5 rounded-lg bg-[#fafbf9] p-4 text-sm text-[#879187]" role="status">
+          No farmer activity is available for this period.
+        </p>
+      ) : (
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full min-w-[360px] border-collapse text-left">
+            <caption className="sr-only">Farmer delivery activity and production for the selected period</caption>
+            <thead>
+              <tr className="border-y border-[#eef0eb] bg-[#fafbf9] text-[10px] font-semibold tracking-[0.08em] text-[#8b948a] uppercase">
+                <th scope="col" className="px-3 py-3">Farmer</th>
+                <th scope="col" className="px-3 py-3">Region</th>
+                <th scope="col" className="px-3 py-3 text-right">Deliveries</th>
+                <th scope="col" className="px-3 py-3 text-right">Production</th>
+              </tr>
+            </thead>
+            <tbody>
+              {farmers.map((farmer) => (
+                <tr key={farmer.name} className="border-b border-[#f0f2ee] last:border-0">
+                  <th scope="row" className="px-3 py-3 text-xs font-semibold text-[#35473a]">{farmer.name}</th>
+                  <td className="px-3 py-3 text-xs text-[#4d594f]">{farmer.region}</td>
+                  <td className="px-3 py-3 text-right text-xs text-[#4d594f]">{farmer.deliveries}</td>
+                  <td className="px-3 py-3 text-right text-xs text-[#4d594f]">{formatNumber(farmer.productionKg)} kg</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function RecentDeliveries({ records, range }: { records: ProduceDelivery[]; range: DashboardRange }) {
   const recentRecords = [...records].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
 
   return (
-    <section id="deliveries" className="overflow-hidden rounded-2xl border border-[#e9ede6] bg-white shadow-[0_2px_8px_rgba(39,56,39,0.025)]">
+    <section id="deliveries" className="scroll-mt-24 overflow-hidden rounded-2xl border border-[#e9ede6] bg-white shadow-[0_2px_8px_rgba(39,56,39,0.025)]">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-6">
         <div>
           <h2 className="text-sm font-semibold text-[#2b3c2f]">Recent deliveries</h2>
@@ -713,11 +871,13 @@ function RecentDeliveries({ records, range }: { records: ProduceDelivery[]; rang
         <p className="px-6 pb-6 text-sm text-[#879187]" role="status">No deliveries were recorded for this period.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-left">
+          <table className="w-full min-w-[760px] border-collapse text-left">
+            <caption className="sr-only">Recent deliveries for {formatRange(range)}</caption>
             <thead>
               <tr className="border-y border-[#eef0eb] bg-[#fafbf9] text-[10px] font-semibold tracking-[0.08em] text-[#8b948a] uppercase">
                 <th scope="col" className="px-6 py-3 font-semibold">Delivery</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Farmer</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Region</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Crop</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Date</th>
                 <th scope="col" className="px-4 py-3 text-right font-semibold">Quantity</th>
@@ -729,6 +889,7 @@ function RecentDeliveries({ records, range }: { records: ProduceDelivery[]; rang
                 <tr key={record.id} className="border-b border-[#f0f2ee] last:border-0">
                   <th scope="row" className="px-6 py-4 text-xs font-semibold text-[#52785a]">{record.id}</th>
                   <td className="px-4 py-4 text-xs text-[#4d594f]">{record.farmer}</td>
+                  <td className="px-4 py-4 text-xs text-[#4d594f]">{record.region}</td>
                   <td className="px-4 py-4 text-xs text-[#4d594f]">{record.crop}</td>
                   <td className="px-4 py-4 text-xs text-[#7d877d]">{formatDate(record.date)}</td>
                   <td className="px-4 py-4 text-right text-xs text-[#4d594f]">{formatNumber(record.quantityKg)} kg</td>
@@ -817,6 +978,31 @@ export function DashboardDataPanel() {
     setRetryCount((count) => count + 1);
   }
 
+  function exportDeliveriesCsv(records: ProduceDelivery[], range: DashboardRange) {
+    const header = ["Delivery ID", "Date", "Farmer", "Region", "Crop", "Quantity (kg)", "Sales (INR)"];
+    const rows = records.map((record) => [
+      record.id,
+      record.date,
+      record.farmer,
+      record.region,
+      record.crop,
+      record.quantityKg,
+      record.revenueInr,
+    ]);
+    const csv = [header, ...rows]
+      .map((row) => row.map(csvField).join(","))
+      .join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `deliveries-${range.from}-to-${range.to}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   const dateRangeControls = (
     <DateRangeControls
       filters={filters}
@@ -890,7 +1076,7 @@ export function DashboardDataPanel() {
 
   return (
     <>
-      {dateRangeControls}
+      <div className="print-hidden">{dateRangeControls}</div>
       <div className="mb-3 flex items-center gap-2">
         <span className="rounded-full border border-[#e8ecdf] bg-[#f0f4e8] px-2.5 py-1 text-[10px] font-semibold tracking-wide text-[#688047] uppercase">
           {dashboard.dataSource === "sample" ? "Sample data" : dashboard.dataSource}
@@ -898,6 +1084,26 @@ export function DashboardDataPanel() {
         <span className="text-[10px] text-[#929a90]">
           {formatRange(dashboard.current.range)} · compared with {formatRange(dashboard.comparison.range)}
         </span>
+      </div>
+      <div className="print-hidden mb-4 flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Dashboard export options">
+        <Button
+          type="button"
+          variant="outline"
+          className="border-[#dce6d9] text-[#356843]"
+          onClick={() => exportDeliveriesCsv(records.records, records.range)}
+        >
+          <Download aria-hidden="true" />
+          Export deliveries CSV
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="border-[#dce6d9] text-[#356843]"
+          onClick={() => window.print()}
+        >
+          <Printer aria-hidden="true" />
+          Save dashboard as PDF
+        </Button>
       </div>
 
       {summary.deliveryCount === 0 && (
@@ -915,7 +1121,12 @@ export function DashboardDataPanel() {
         <CropMix records={records.records} />
       </div>
 
-      <div id="farmers" className="mt-5">
+      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <RegionalPerformance records={records.records} />
+        <FarmerActivity records={records.records} />
+      </div>
+
+      <div className="mt-5">
         <RecentDeliveries records={records.records} range={records.range} />
       </div>
     </>

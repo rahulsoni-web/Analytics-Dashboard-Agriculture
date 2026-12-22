@@ -128,3 +128,59 @@
     @apply font-sans;
   }
 }
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  body {
+    background: #fff !important;
+    color: #25372a !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  #overview {
+    display: block !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+
+  #overview > aside,
+  #overview > div > header,
+  #overview > div > footer,
+  .print-hidden {
+    display: none !important;
+  }
+
+  #overview > div {
+    display: block !important;
+  }
+
+  #overview main {
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #overview main [class*="shadow"] {
+    box-shadow: none !important;
+  }
+
+  #overview main section,
+  #overview main article {
+    break-inside: avoid;
+  }
+
+  #overview main table {
+    width: 100%;
+    font-size: 9pt;
+  }
+
+  #overview main tr {
+    break-inside: avoid;
+  }
+}
