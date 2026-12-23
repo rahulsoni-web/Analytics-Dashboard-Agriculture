@@ -20,7 +20,7 @@ A responsive analytics dashboard for a farmer-producer organization to review ha
 - **Day 4 — Date comparisons:** Add date-range controls and interactive charts comparing the selected period with a previous period. **Complete**
 - **Day 5 — Record drill-down:** Let users select chart data and inspect the associated produce-delivery records. **Complete**
 - **Day 6 — Export and accessibility:** Add CSV/PDF export and verify keyboard access, screen-reader labels, and responsive behavior. **Complete**
-- **Day 7 — Verification and submission:** Run checks, deploy and test a preview, record a short walkthrough, and prepare the submission links. Deployment and walkthrough complete; final submission pending.
+- **Day 7 — Verification and submission:** Run checks, deploy and test a preview, record a short walkthrough, and submit the project. **Complete**
 
 The task is due **December 26, 2026**. The seven build days are planned for December 16–22, leaving December 23–25 as a buffer.
 
@@ -84,7 +84,7 @@ npm run build
 - [x] Verify responsive and accessible behavior.
 - [x] Deploy and test the preview URL.
 - [x] Record a short walkthrough video.
-- [ ] Submit the preview URL, repository link, and walkthrough video.
+- [x] Submit the preview URL, repository link, and walkthrough video via the internship portal.
 
 **Preview:** [Agriculture Analytics Dashboard](https://analytics-dashboard-agriculture-fpt6odznr-rahulsoni-web.vercel.app/)
 
